@@ -413,6 +413,44 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     };
   };
 
+  // A putt always starts where the previous one finished, so the two are updated together,
+  // both in the on-screen history and in the putts waiting to be saved.
+  const setPreviousPuttEnd = (history: HoleState['puttHistory'], index: number, endProximity: any, endDistance: number) => {
+    const previous = history[index];
+    if (!previous || previous.made) return;
+
+    history[index] = { ...previous, endProximity, endDistance };
+    setPendingPutts(prev => prev.map(p =>
+      p.holeNumber === hole && p.puttNumber === previous.puttNum
+        ? {
+            ...p,
+            proximity: endProximity,
+            missDirection: previous.startProximity
+              ? calculateMissDirectionValue(
+                  previous.startProximity.horizontal,
+                  previous.startProximity.vertical,
+                  endProximity.horizontal,
+                  endProximity.vertical
+                )
+              : p.missDirection,
+          }
+        : p
+    ));
+  };
+
+  // Record that the ball for the putt in progress has moved
+  const moveCurrentPuttStart = (position: Position, newDistance: number) => {
+    const lastIndex = puttHistory.length - 1;
+    const lastPutt = puttHistory[lastIndex];
+    if (!lastPutt || lastPutt.endProximity !== null || holeComplete) return;
+
+    const startProximity = calculateProximity(pinPosition, position);
+    const updatedHistory = [...puttHistory];
+    updatedHistory[lastIndex] = { ...lastPutt, distance: newDistance, startProximity };
+    setPreviousPuttEnd(updatedHistory, lastIndex - 1, startProximity, newDistance);
+    setPuttHistory(updatedHistory);
+  };
+
   const handleNudge = (direction: 'up' | 'down' | 'left' | 'right') => {
     // 0.1m in SVG units
     const nudgeSvg = 0.1 / metresPerUnit(canvasZoom);
@@ -426,16 +464,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       const roundedDist = parseFloat(newDist.toFixed(1));
       setDistance(roundedDist);
       setDistanceInputValue(roundedDist.toFixed(1));
-      // Update partial puttHistory entry if present
-      if (puttHistory.length > 0) {
-        const lastPutt = puttHistory[puttHistory.length - 1];
-        if (lastPutt.endProximity === null) {
-          const newStartProximity = calculateProximity(pinPosition, newBallPos);
-          const updatedHistory = [...puttHistory];
-          updatedHistory[updatedHistory.length - 1] = { ...lastPutt, distance: roundedDist, startProximity: newStartProximity };
-          setPuttHistory(updatedHistory);
-        }
-      }
+      moveCurrentPuttStart(newBallPos, roundedDist);
     } else if (!isAdjustingPin) {
       const newPinPos = { x: pinPosition.x + dx, y: pinPosition.y + dy };
       setPinPosition(newPinPos);
@@ -705,29 +734,21 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
 
         // If last putt is still partial (no endProximity), update its start position
         if (lastPutt.endProximity === null) {
-          const newStartProximity = calculateProximity(pinPosition, { x, y });
-          const updatedHistory = [...puttHistory];
-          const lastPuttIndex = updatedHistory.length - 1;
-
-          updatedHistory[lastPuttIndex] = {
-            ...updatedHistory[lastPuttIndex],
-            distance: roundedDist,
-            startProximity: newStartProximity,
-          };
-
-          setPuttHistory(updatedHistory);
+          moveCurrentPuttStart({ x, y }, roundedDist);
         }
         // If last putt is complete, create a new partial entry for next putt
         else {
           const startProximity = calculateProximity(pinPosition, { x, y });
-          setPuttHistory([...puttHistory, {
+          const updatedHistory = [...puttHistory, {
             puttNum: puttNumber,
             distance: roundedDist,
             startProximity,
             endProximity: null,
             endDistance: 0,
             made: false
-          }]);
+          }];
+          setPreviousPuttEnd(updatedHistory, updatedHistory.length - 2, startProximity, roundedDist);
+          setPuttHistory(updatedHistory);
         }
       }
     }
@@ -833,34 +854,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       return;
     }
 
-    // Update putt history with new ball position
-    if (puttHistory.length > 0 && !holeComplete) {
-      const updatedHistory = [...puttHistory];
-      const lastPuttIndex = updatedHistory.length - 1;
-      const lastPutt = updatedHistory[lastPuttIndex];
-
-      // If last putt is a partial entry (no outcome yet), update its start position
-      if (lastPutt.endProximity === null) {
-        const newStartProximity = calculateProximity(pinPosition, newPosition);
-        updatedHistory[lastPuttIndex] = {
-          ...updatedHistory[lastPuttIndex],
-          distance: targetDistance,
-          startProximity: newStartProximity,
-        };
-
-        // Also update the PREVIOUS putt's end position (if it exists)
-        if (lastPuttIndex > 0) {
-          const newEndProximity = newStartProximity; // Current start = previous end
-          updatedHistory[lastPuttIndex - 1] = {
-            ...updatedHistory[lastPuttIndex - 1],
-            endProximity: newEndProximity,
-            endDistance: targetDistance,
-          };
-        }
-
-        setPuttHistory(updatedHistory);
-      }
-    }
+    moveCurrentPuttStart(newPosition, targetDistance);
   };
 
   const handlePuttOutcome = (made: boolean) => {
