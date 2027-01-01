@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import { AuthProvider } from '@/components/GoogleAuth';
+import { ServiceWorker } from '@/components/ServiceWorker';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Green Complex',
   description: 'Track and analyse your golf putting statistics',
   manifest: '/manifest.json',
+  icons: { apple: '/apple-touch-icon.png' },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -30,6 +32,7 @@ export default function RootLayout({
     <html lang="en-GB">
       <body>
         <AuthProvider>{children}</AuthProvider>
+        <ServiceWorker />
       </body>
     </html>
   );

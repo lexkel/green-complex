@@ -12,6 +12,7 @@ import { ActiveRoundStorage } from '@/lib/activeRound';
 import { PuttingAttempt } from '@/types';
 import { Save, Trash2 } from 'lucide-react';
 import { COURSES, CourseData, HoleData } from '@/data/courses';
+import { metresPerUnit } from '@/lib/greenScale';
 import { UserIdentity } from '@/lib/userIdentity';
 import { DataMigration } from '@/lib/migration';
 import { SyncService, SyncStatus } from '@/lib/sync';
@@ -62,7 +63,7 @@ export default function Home() {
   const [pendingRoundData, setPendingRoundData] = useState<{putts: PuttingAttempt[], courseName: string, startTimestamp: string} | null>(null);
   const [showNewCourseModal, setShowNewCourseModal] = useState(false);
   const [newCourseName, setNewCourseName] = useState('');
-  const [newCourseHoles, setNewCourseHoles] = useState<Array<{ number: number; par: number; distance: number }>>(
+  const [newCourseHoles, setNewCourseHoles] = useState<HoleData[]>(
     Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, distance: 350 }))
   );
   const [customCourses, setCustomCourses] = useState<CourseData[]>([]);
@@ -323,7 +324,7 @@ export default function Home() {
   const handleEditCourse = (course: CourseData) => {
     setEditingCourseId(course.id);
     setNewCourseName(course.name);
-    setNewCourseHoles(course.holes.map(h => ({ number: h.number, par: h.par, distance: h.distance })));
+    setNewCourseHoles(course.holes.map(h => ({ ...h }))); // Keep greens and any other hole data
     setShowNewCourseModal(true);
   };
 
@@ -575,7 +576,7 @@ export default function Home() {
 
     // Helper function to convert proximity to position
     const proximityToPosition = (proximity: any, pinPos: { x: number; y: number }, zoom: number) => {
-      const metersPerUnit = zoom / 5;
+      const metersPerUnit = metresPerUnit(zoom);
       const dx = proximity.horizontal / metersPerUnit;
       const dy = -proximity.vertical / metersPerUnit;
       return {

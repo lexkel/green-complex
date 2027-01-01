@@ -1,6 +1,7 @@
 import { PuttingAttempt } from '@/types';
 import { DataAccess } from './dataAccess';
 import { db } from './database';
+import { correctProximities } from './greenScale';
 
 export interface SavedRound {
   id: string;
@@ -89,7 +90,7 @@ export class RoundHistory {
           id: round.id,
           timestamp: round.date, // Use the date field (editable) not createdAt (immutable)
           course: round.course,
-          putts: puttingAttempts,
+          putts: correctProximities(puttingAttempts),
           holesPlayed: round.holesPlayed,
           totalPutts: round.totalPutts,
         };

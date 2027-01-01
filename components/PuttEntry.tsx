@@ -8,6 +8,7 @@ import { RoundHistory } from '@/lib/roundHistory';
 import { ActiveRoundStorage, ActiveRoundData, HoleState as ActiveHoleState } from '@/lib/activeRound';
 import { GreenShapeImporter } from '@/lib/greenShapeImporter';
 import { DataAccess } from '@/lib/dataAccess';
+import { metresPerUnit } from '@/lib/greenScale';
 
 interface PuttEntryProps {
   onAddPutt: (putt: PuttingAttempt) => void;
@@ -310,7 +311,6 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   const [holeComplete, setHoleComplete] = useState(false);
   const [distanceInputValue, setDistanceInputValue] = useState<string>('_._');
   const [isEditingDistance, setIsEditingDistance] = useState(false);
-  const [isAdjusting, setIsAdjusting] = useState(false);
   const [puttStartProximity, setPuttStartProximity] = useState<any>(null);
   const [puttStartDistance, setPuttStartDistance] = useState<number>(0);
   const [waitingForEndPosition, setWaitingForEndPosition] = useState(false);
@@ -321,8 +321,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   const initialZoom = useRef<number>(canvasZoom);
   const pinchCenter = useRef<Position>({ x: 0, y: 0 }); // Center point of pinch in screen coords
   const pinchCenterViewBox = useRef<Position>({ x: 0, y: 0 }); // Center point in viewBox coords
-  const incrementInterval = useRef<NodeJS.Timeout | null>(null);
-  const decrementInterval = useRef<NodeJS.Timeout | null>(null);
+  const adjustTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [viewBoxOffset, setViewBoxOffset] = useState<Position>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartPos = useRef<Position>({ x: 0, y: 0 });
@@ -343,10 +342,10 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
         return;
       }
 
-      const currentDistance = (pixelDistance / 6.214) * prevZoomRef.current;
+      const currentDistance = pixelDistance * metresPerUnit(prevZoomRef.current);
 
       // Recalculate ball position for new zoom to maintain distance
-      const metersPerPixel = canvasZoom / 6.214;
+      const metersPerPixel = metresPerUnit(canvasZoom);
       const targetPixelDistance = currentDistance / metersPerPixel;
       const ratio = targetPixelDistance / pixelDistance;
 
@@ -396,7 +395,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     // Convert pixel distance to metres based on canvas zoom
     // Calibrated so that max distance on Hole 1 Neangar Park = 34.6m
     // At higher zoom (zoomed out), each grid square represents more distance
-    return (pixelDistance / 6.214) * canvasZoom;
+    return pixelDistance * metresPerUnit(canvasZoom);
   };
 
   const calculateProximity = (pinPos: Position, ballPos: Position) => {
@@ -406,7 +405,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     const dx = ballPos.x - pinPos.x;
     const dy = pinPos.y - ballPos.y; // Inverted because SVG y increases downward
 
-    const metersPerUnit = canvasZoom / 5;
+    const metersPerUnit = metresPerUnit(canvasZoom);
 
     return {
       horizontal: dx * metersPerUnit,
@@ -415,8 +414,8 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   };
 
   const handleNudge = (direction: 'up' | 'down' | 'left' | 'right') => {
-    // 0.1m in SVG units, using the same proximity scale (metersPerUnit = canvasZoom / 5)
-    const nudgeSvg = 0.1 / (canvasZoom / 5);
+    // 0.1m in SVG units
+    const nudgeSvg = 0.1 / metresPerUnit(canvasZoom);
     const dx = direction === 'left' ? -nudgeSvg : direction === 'right' ? nudgeSvg : 0;
     const dy = direction === 'up' ? -nudgeSvg : direction === 'down' ? nudgeSvg : 0;
 
@@ -445,7 +444,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
 
   const proximityToPosition = (proximity: any): Position => {
     // Convert proximity data back to canvas position
-    const metersPerUnit = canvasZoom / 5;
+    const metersPerUnit = metresPerUnit(canvasZoom);
     const dx = proximity.horizontal / metersPerUnit;
     const dy = -proximity.vertical / metersPerUnit; // Inverted because SVG y increases downward
 
@@ -815,7 +814,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     if (currentPixelDistance === 0) return; // Prevent division by zero
 
     // Convert target distance to pixels based on canvas zoom
-    const metersPerPixel = canvasZoom / 6.214;
+    const metersPerPixel = metresPerUnit(canvasZoom);
     const targetPixelDistance = targetDistance / metersPerPixel;
 
     // Move ball along the same line to the new distance
@@ -1467,77 +1466,42 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     }
   };
 
-  const startIncrement = () => {
-    if (isAdjusting) return; // Prevent double-firing
-    setIsAdjusting(true);
+  // Step the distance by 0.1m on press, then repeat while held.
+  // Driven by pointer events: separate touch and mouse handlers both fire on a tap, stepping twice.
+  const startAdjust = (direction: 1 | -1) => {
+    stopAdjust();
 
     // If editing distance, exit edit mode first
     if (isEditingDistance) {
       setIsEditingDistance(false);
     }
 
-    // Single increment on press
-    const newDist = Math.min(50, distance + 0.1);
-    moveBallToDistance(newDist);
-    setDistanceInputValue(newDist.toFixed(1));
+    let current = distance;
+    const step = () => {
+      const next = Math.round((current + direction * 0.1) * 10) / 10;
+      current = Math.min(50, Math.max(0.1, next));
+      moveBallToDistance(current);
+      setDistance(current);
+      setDistanceInputValue(current.toFixed(1));
+    };
+    const repeat = () => {
+      step();
+      adjustTimer.current = setTimeout(repeat, 150);
+    };
 
-    // Delay before continuous increment starts (prevents accidental double-tap)
-    incrementInterval.current = setTimeout(() => {
-      incrementInterval.current = setInterval(() => {
-        setDistance((prev: number) => {
-          const newDist = Math.min(50, prev + 0.1);
-          moveBallToDistance(newDist);
-          setDistanceInputValue(newDist.toFixed(1));
-          return newDist;
-        });
-      }, 150) as any; // Slower interval for better control
-    }, 300) as any; // 300ms delay before continuous increment
+    step();
+    adjustTimer.current = setTimeout(repeat, 450); // Longer first delay so a tap is a single step
   };
 
-  const startDecrement = () => {
-    if (isAdjusting) return; // Prevent double-firing
-    setIsAdjusting(true);
-
-    // If editing distance, exit edit mode first
-    if (isEditingDistance) {
-      setIsEditingDistance(false);
+  const stopAdjust = () => {
+    if (adjustTimer.current) {
+      clearTimeout(adjustTimer.current);
+      adjustTimer.current = null;
     }
-
-    // Single decrement on press
-    const newDist = Math.max(0.1, distance - 0.1);
-    moveBallToDistance(newDist);
-    setDistanceInputValue(newDist.toFixed(1));
-
-    // Delay before continuous decrement starts
-    decrementInterval.current = setTimeout(() => {
-      decrementInterval.current = setInterval(() => {
-        setDistance((prev: number) => {
-          const newDist = Math.max(0.1, prev - 0.1);
-          moveBallToDistance(newDist);
-          setDistanceInputValue(newDist.toFixed(1));
-          return newDist;
-        });
-      }, 150) as any;
-    }, 300) as any;
   };
 
-  const stopIncrement = () => {
-    if (incrementInterval.current) {
-      clearInterval(incrementInterval.current);
-      clearTimeout(incrementInterval.current); // Also clear timeout if still waiting
-      incrementInterval.current = null;
-    }
-    setIsAdjusting(false);
-  };
-
-  const stopDecrement = () => {
-    if (decrementInterval.current) {
-      clearInterval(decrementInterval.current);
-      clearTimeout(decrementInterval.current); // Also clear timeout if still waiting
-      decrementInterval.current = null;
-    }
-    setIsAdjusting(false);
-  };
+  // Stop repeating if the controls unmount mid-press
+  useEffect(() => stopAdjust, []);
 
   // Render green shape based on type
   const renderGreenShape = (shape: GreenShape, zoom: number) => {
@@ -2096,11 +2060,12 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
         <div className="distance-controls">
           <button
             className="distance-adjust-btn"
-            onMouseDown={startDecrement}
-            onMouseUp={stopDecrement}
-            onMouseLeave={stopDecrement}
-            onTouchStart={startDecrement}
-            onTouchEnd={stopDecrement}
+            onPointerDown={() => startAdjust(-1)}
+            onPointerUp={stopAdjust}
+            onPointerLeave={stopAdjust}
+            onPointerCancel={stopAdjust}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="Decrease distance by 0.1 metres"
           >
             −
           </button>
@@ -2173,11 +2138,12 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
           </div>
           <button
             className="distance-adjust-btn"
-            onMouseDown={startIncrement}
-            onMouseUp={stopIncrement}
-            onMouseLeave={stopIncrement}
-            onTouchStart={startIncrement}
-            onTouchEnd={stopIncrement}
+            onPointerDown={() => startAdjust(1)}
+            onPointerUp={stopAdjust}
+            onPointerLeave={stopAdjust}
+            onPointerCancel={stopAdjust}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="Increase distance by 0.1 metres"
           >
             +
           </button>

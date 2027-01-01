@@ -1,4 +1,5 @@
 import { PuttingAttempt } from '@/types';
+import { proximityCorrection, scaleProximity } from './greenScale';
 
 export interface HoleState {
   hole: number;
@@ -34,14 +35,47 @@ export interface ActiveRoundData {
   holeStates: Record<number, HoleState>;
   mode?: 'active' | 'editing' | 'viewing';
   editingRoundId?: string;
+  proximityScale?: number; // Absent on rounds saved before the proximity scale was fixed
 }
 
 const STORAGE_KEY = 'active_round';
+const PROXIMITY_SCALE = 2;
+
+// Convert an in-progress round saved with the old proximity scale
+function upgradeActiveRound(round: ActiveRoundData): ActiveRoundData {
+  if (round.proximityScale === PROXIMITY_SCALE) return round;
+
+  const holeStates = Object.values(round.holeStates);
+  const factor = proximityCorrection([
+    ...round.pendingPutts,
+    ...holeStates.flatMap(state => state.puttHistory),
+  ]);
+
+  return {
+    ...round,
+    proximityScale: PROXIMITY_SCALE,
+    pendingPutts: round.pendingPutts.map(putt => ({
+      ...putt,
+      proximity: scaleProximity(putt.proximity, factor),
+      startProximity: scaleProximity(putt.startProximity, factor),
+    })),
+    holeStates: Object.fromEntries(
+      Object.entries(round.holeStates).map(([hole, state]) => [hole, {
+        ...state,
+        puttHistory: state.puttHistory.map(putt => ({
+          ...putt,
+          startProximity: scaleProximity(putt.startProximity, factor),
+          endProximity: scaleProximity(putt.endProximity, factor),
+        })),
+      }])
+    ),
+  };
+}
 
 export class ActiveRoundStorage {
   static saveActiveRound(data: ActiveRoundData): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...data, proximityScale: PROXIMITY_SCALE }));
     } catch (error) {
       console.error('Failed to save active round:', error);
     }
@@ -51,7 +85,7 @@ export class ActiveRoundStorage {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
       if (!data) return null;
-      return JSON.parse(data);
+      return upgradeActiveRound(JSON.parse(data));
     } catch (error) {
       console.error('Failed to load active round:', error);
       return null;
