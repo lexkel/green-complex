@@ -6,6 +6,9 @@
  */
 export const GREEN_UNITS_PER_METRE = 6.214;
 
+/** Zoom the canvas opens at. Saved pin positions are always stored at this zoom. */
+export const DEFAULT_ZOOM = 2.2;
+
 /** Metres represented by one viewBox unit at the given canvas zoom. */
 export const metresPerUnit = (zoom: number): number => zoom / GREEN_UNITS_PER_METRE;
 

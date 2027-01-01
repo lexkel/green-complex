@@ -8,7 +8,7 @@ import { RoundHistory } from '@/lib/roundHistory';
 import { ActiveRoundStorage, ActiveRoundData, HoleState as ActiveHoleState } from '@/lib/activeRound';
 import { GreenShapeImporter } from '@/lib/greenShapeImporter';
 import { DataAccess } from '@/lib/dataAccess';
-import { metresPerUnit } from '@/lib/greenScale';
+import { DEFAULT_ZOOM, metresPerUnit } from '@/lib/greenScale';
 
 interface PuttEntryProps {
   onAddPutt: (putt: PuttingAttempt) => void;
@@ -56,7 +56,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   const [greenShapeData, setGreenShapeData] = useState<GreenShape | null>(null);
   const [isAdjustingPin, setIsAdjustingPin] = useState(true);
   const [isAdjustingGreen, setIsAdjustingGreen] = useState(false);
-  const [canvasZoom, setCanvasZoom] = useState<number>(2.2);
+  const [canvasZoom, setCanvasZoom] = useState<number>(DEFAULT_ZOOM);
   const [puttNumber, setPuttNumber] = useState(1);
   const [hole, setHole] = useState(1);
   const [courseId, setCourseId] = useState(propCourseId || 'neangar-park');
@@ -315,7 +315,6 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   const [puttStartDistance, setPuttStartDistance] = useState<number>(0);
   const [waitingForEndPosition, setWaitingForEndPosition] = useState(false);
   const greenRef = useRef<SVGSVGElement>(null);
-  const prevZoomRef = useRef<number>(canvasZoom);
   const [isPinching, setIsPinching] = useState(false);
   const initialPinchDistance = useRef<number>(0);
   const initialZoom = useRef<number>(canvasZoom);
@@ -329,34 +328,38 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
   const [isMousePanning, setIsMousePanning] = useState(false);
   const hasMousePanned = useRef<boolean>(false);
 
-  // Maintain ball distance when zoom changes
-  useEffect(() => {
-    if (prevZoomRef.current !== canvasZoom && ballPosition) {
-      // Calculate current distance in meters using old zoom
-      const dx = ballPosition.x - pinPosition.x;
-      const dy = ballPosition.y - pinPosition.y;
-      const pixelDistance = Math.sqrt(dx * dx + dy * dy);
+  // The green is drawn scaled around this point, so anything sitting on it must be too
+  const zoomOrigin: Position = {
+    x: 50 + (greenShapeData?.offsetX ?? 0),
+    y: 50 + (greenShapeData?.offsetY ?? 0),
+  };
 
-      if (pixelDistance === 0) {
-        prevZoomRef.current = canvasZoom;
-        return;
-      }
+  // Where a spot on the green appears on the canvas after changing zoom
+  const positionAtZoom = (position: Position, fromZoom: number, toZoom: number): Position => {
+    const ratio = fromZoom / toZoom;
+    return {
+      x: zoomOrigin.x + (position.x - zoomOrigin.x) * ratio,
+      y: zoomOrigin.y + (position.y - zoomOrigin.y) * ratio,
+    };
+  };
 
-      const currentDistance = pixelDistance * metresPerUnit(prevZoomRef.current);
-
-      // Recalculate ball position for new zoom to maintain distance
-      const metersPerPixel = metresPerUnit(canvasZoom);
-      const targetPixelDistance = currentDistance / metersPerPixel;
-      const ratio = targetPixelDistance / pixelDistance;
-
-      setBallPosition({
-        x: pinPosition.x + (dx * ratio),
-        y: pinPosition.y + (dy * ratio)
-      });
-
-      prevZoomRef.current = canvasZoom;
+  // Zoom the green together with the pin and ball. Always use this rather than setCanvasZoom,
+  // which on its own would leave them behind. Keeps the middle of the view still by default.
+  const changeZoom = (zoom: number, offset?: Position) => {
+    const newZoom = Math.max(0.5, Math.min(4, zoom));
+    setPinPosition(positionAtZoom(pinPosition, canvasZoom, newZoom));
+    if (ballPosition) {
+      setBallPosition(positionAtZoom(ballPosition, canvasZoom, newZoom));
     }
-  }, [canvasZoom, ballPosition, pinPosition.x, pinPosition.y]);
+    if (offset) {
+      setViewBoxOffset(offset);
+    } else {
+      const centre = { x: viewBoxOffset.x + 50, y: viewBoxOffset.y + 50 };
+      const newCentre = positionAtZoom(centre, canvasZoom, newZoom);
+      setViewBoxOffset({ x: newCentre.x - 50, y: newCentre.y - 50 });
+    }
+    setCanvasZoom(newZoom);
+  };
 
   // Auto-save current hole state whenever it changes
   useEffect(() => {
@@ -543,21 +546,18 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       const newZoom = Math.max(0.5, Math.min(4, initialZoom.current / scale));
 
       // Calculate new viewBox offset to keep pinch center stable
-      // The pinch center should remain at the same position in viewBox coordinates
       const rect = svg.getBoundingClientRect();
       const centerX = (touch1.clientX + touch2.clientX) / 2;
       const centerY = (touch1.clientY + touch2.clientY) / 2;
       const svgX = ((centerX - rect.left) / rect.width) * 100;
       const svgY = ((centerY - rect.top) / rect.height) * 100;
 
-      // Adjust offset so pinchCenterViewBox maps to the current screen position
-      const newOffset = {
-        x: pinchCenterViewBox.current.x - svgX,
-        y: pinchCenterViewBox.current.y - svgY
-      };
-
-      setCanvasZoom(newZoom);
-      setViewBoxOffset(newOffset);
+      // Adjust offset so the spot first pinched stays under the fingers
+      const pinchedSpot = positionAtZoom(pinchCenterViewBox.current, initialZoom.current, newZoom);
+      changeZoom(newZoom, {
+        x: pinchedSpot.x - svgX,
+        y: pinchedSpot.y - svgY
+      });
       e.preventDefault();
     } else if (e.touches.length === 1 && !isPinching) {
       // Single finger pan - check if moved enough to be a pan
@@ -778,7 +778,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       made: false,
       proximity: endProximity,
       startProximity: puttStartProximity,
-      pinPosition: { x: pinPosition.x, y: pinPosition.y },
+      pinPosition: positionAtZoom(pinPosition, canvasZoom, DEFAULT_ZOOM),
       puttNumber,
       holeNumber: hole,
       course: courseName,
@@ -880,7 +880,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
         made: true,
         proximity: endProximity,
         startProximity: startProximity,
-        pinPosition: { x: pinPosition.x, y: pinPosition.y },
+        pinPosition: positionAtZoom(pinPosition, canvasZoom, DEFAULT_ZOOM),
         puttNumber,
         holeNumber: hole,
         course: courseName,
@@ -910,8 +910,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       setPuttStartProximity(null);
       setPuttStartDistance(0);
       // Reset zoom and pan to default position
-      setCanvasZoom(2.2);
-      setViewBoxOffset({ x: 0, y: 0 });
+      changeZoom(DEFAULT_ZOOM, { x: 0, y: 0 });
 
       // Don't save yet - putts remain pending until end of round
     } else {
@@ -939,7 +938,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
       made: true,
       proximity: { horizontal: 0, vertical: 0 },
       startProximity: { horizontal: 0, vertical: 0 },
-      pinPosition: { x: pinPosition.x, y: pinPosition.y },
+      pinPosition: positionAtZoom(pinPosition, canvasZoom, DEFAULT_ZOOM),
       puttNumber: 0, // Zero putt number indicates chip-in
       holeNumber: hole,
       course: courseName,
@@ -952,8 +951,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     setPuttStartProximity(null);
     setPuttStartDistance(0);
     // Reset zoom and pan to default position
-    setCanvasZoom(2.2);
-    setViewBoxOffset({ x: 0, y: 0 });
+    changeZoom(DEFAULT_ZOOM, { x: 0, y: 0 });
   };
 
 
@@ -1313,7 +1311,7 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
     setWaitingForEndPosition(false);
     setIsAdjustingPin(true);
     setIsAdjustingGreen(false);
-    setCanvasZoom(2.2);
+    setCanvasZoom(DEFAULT_ZOOM);
     setViewBoxOffset({ x: 0, y: 0 });
     setPuttAnnotationSteps([]);
     setEditingAnnotationIdx(null);
@@ -1888,14 +1886,14 @@ export function PuttEntry({ onAddPutt, isOnline, onRoundStateChange, onRoundComp
           <div className="canvas-zoom-controls-overlay">
             <button
               className="zoom-control-btn"
-              onClick={() => setCanvasZoom(Math.max(0.5, canvasZoom - 0.2))}
+              onClick={() => changeZoom(canvasZoom - 0.2)}
               aria-label="Zoom in"
             >
               +
             </button>
             <button
               className="zoom-control-btn"
-              onClick={() => setCanvasZoom(Math.min(4, canvasZoom + 0.2))}
+              onClick={() => changeZoom(canvasZoom + 0.2)}
               aria-label="Zoom out"
             >
               −

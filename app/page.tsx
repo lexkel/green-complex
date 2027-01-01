@@ -12,7 +12,7 @@ import { ActiveRoundStorage } from '@/lib/activeRound';
 import { PuttingAttempt } from '@/types';
 import { Save, Trash2 } from 'lucide-react';
 import { COURSES, CourseData, HoleData } from '@/data/courses';
-import { metresPerUnit } from '@/lib/greenScale';
+import { DEFAULT_ZOOM, metresPerUnit } from '@/lib/greenScale';
 import { UserIdentity } from '@/lib/userIdentity';
 import { DataMigration } from '@/lib/migration';
 import { SyncService, SyncStatus } from '@/lib/sync';
@@ -597,7 +597,7 @@ export default function Home() {
       const actualPinPosition = firstPutt.pinPosition || { x: 50, y: 50 };
 
       // Default values for visual state
-      const defaultZoom = 2.2;
+      const defaultZoom = DEFAULT_ZOOM;
       const defaultGreenScale = 1;
       const defaultGreenShape = { rx: 55, ry: 63 };
       const defaultViewBoxOffset = { x: 0, y: 0 };
