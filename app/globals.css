@@ -1,6 +1,8 @@
 :root {
-  /* Areas covered by the status bar and home indicator in the installed app */
-  --safe-top: env(safe-area-inset-top, 0px);
+  /* Areas covered by the status bar and home indicator in the installed app.
+     iOS 26 also blurs a band just below the status bar, so the top leaves extra
+     room to keep headers clear of it. Zero where there is no inset. */
+  --safe-top: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 22px));
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   /* Usable height below the status bar */
   --app-height: calc(100dvh - var(--safe-top));
