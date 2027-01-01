@@ -1233,7 +1233,7 @@ export default function Home() {
     console.log('[RENDER] Showing RoundSummary component');
     return (
       <>
-        <div className="app-container">
+        <div className="app-container app-container-full">
           <RoundSummary
             putts={savedRoundData.putts}
             courseName={savedRoundData.courseName}
@@ -1404,7 +1404,7 @@ export default function Home() {
   if (activeTab === 'entry') {
     return (
       <>
-        <div className="app-container">
+        <div className="app-container app-container-full">
           <div className="stats-view">
             {/* <div className="stats-header">
               <button className="back-button" onClick={() => setActiveTab('home')}>

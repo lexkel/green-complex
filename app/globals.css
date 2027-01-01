@@ -1,4 +1,10 @@
 :root {
+  /* Areas covered by the status bar and home indicator in the installed app */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Usable height below the status bar */
+  --app-height: calc(100dvh - var(--safe-top));
+
   --background: 0 0% 4%;
   --foreground: 0 0% 100%;
   --card: 0 0% 8%;
@@ -56,7 +62,19 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   margin: 0;
-  padding: 0;
+  padding: var(--safe-top) 0 0;
+}
+
+/* Solid strip behind the status bar so content never shows through it */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  background: #000000;
+  z-index: 90;
 }
 
 button{
@@ -67,13 +85,13 @@ button{
   /* max-width: 600px; */
   margin: 0 auto;
   /* padding: var(--spacing-md); */
-  min-height: 100vh;
+  min-height: var(--app-height);
 }
 
 /* Login Screen */
 
 .login-screen {
-  min-height: 100vh;
+  min-height: var(--app-height);
   min-width: 100vw;
   background: var(--color-bg);
   display: flex;
@@ -578,19 +596,25 @@ button{
 @media (display-mode: standalone) {
   body {
     user-select: none;
+    background-color: var(--color-bg);
   }
 }
 
 /* Modern Dark Theme Styles */
 
 .app-container {
-  min-height: 100vh;
+  min-height: var(--app-height);
   display: flex;
   flex-direction: column;
   background: var(--color-bg);
-  padding-bottom: 80px;
+  padding-bottom: calc(80px + var(--safe-bottom));
   max-width: 600px;
   margin: 0 auto;
+}
+
+/* Screens without the bottom navigation use the full height */
+.app-container-full {
+  padding-bottom: 0;
 }
 
 .main-view {
@@ -626,7 +650,7 @@ button{
 .putt-entry-modern {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 80px);
+  min-height: calc(var(--app-height) - 80px - var(--safe-bottom));
 }
 
 .hole-header {
@@ -886,7 +910,7 @@ button{
   border-top: 1px solid var(--color-border);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  padding: var(--spacing-xs) 0;
+  padding: var(--spacing-xs) 0 calc(var(--spacing-xs) + var(--safe-bottom));
   z-index: 100;
   box-sizing: border-box;
 }
@@ -923,7 +947,7 @@ button{
 .stats-view {
   flex: 1;
   background: var(--color-bg);
-  min-height: calc(100vh - 80px);
+  min-height: calc(var(--app-height) - 80px - var(--safe-bottom));
 }
 
 /* Settings View */
@@ -931,7 +955,7 @@ button{
 .settings-view {
   flex: 1;
   background: var(--color-bg);
-  min-height: calc(100vh - 80px);
+  min-height: calc(var(--app-height) - 80px - var(--safe-bottom));
 }
 
 .settings-content {
@@ -999,7 +1023,7 @@ button{
 .putt-entry-compact {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 80px);
+  height: var(--app-height);
   overflow: hidden;
   max-width: 600px;
   margin: 0 auto;
@@ -1013,6 +1037,7 @@ button{
   background: #000000;
   border-bottom: 1px solid var(--color-border);
   height: 72px;
+  flex-shrink: 0;
 }
 
 .hole-info-compact {
@@ -1144,7 +1169,7 @@ button{
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
-  padding: var(--spacing-md) var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg) calc(var(--spacing-md) + var(--safe-bottom));
 }
 
 .controls-scrollable > .distance-controls,
@@ -2107,14 +2132,14 @@ button{
   /* margin: 0 auto; */
   padding: 0;
   padding-bottom: 100px;
-  min-height: 100vh;
+  min-height: var(--app-height);
   box-sizing: border-box;
 }
 
 .home-view {
   flex: 1;
   background: var(--color-bg);
-  min-height: calc(100vh - 80px);
+  min-height: calc(var(--app-height) - 80px - var(--safe-bottom));
 
 }
 
@@ -2634,7 +2659,7 @@ button{
 .round-summary {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: var(--app-height);
   background: #0a0a0a;
   overflow: hidden;
   max-width: 600px;
@@ -2645,7 +2670,7 @@ button{
 .round-summary-content {
   flex: 1;
   overflow-y: auto;
-  padding: 1.5rem 1.5rem 5rem;
+  padding: 1.5rem 1.5rem calc(5rem + var(--safe-bottom));
   box-sizing: border-box;
 }
 
@@ -3009,7 +3034,7 @@ button{
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 1rem 1.5rem;
+  padding: 1rem 1.5rem calc(1rem + var(--safe-bottom));
   background: #0a0a0a;
   border-top: 1px solid #1a1a1a;
   z-index: 10;
